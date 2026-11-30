@@ -37,6 +37,13 @@ jobs:
       - name: Instalar dependencias
         run: pip install -r requirements.txt
 
+      - name: Recolectar archivos estáticos
+        env:
+          SECRET_KEY: 'clave-secreta-temporal-solo-para-tests'
+          DEBUG: 'True'
+          DATABASE_URL: 'postgres://nuvempry:nuvempry@localhost:5432/nuvempry'
+        run: python manage.py collectstatic --noinput
+
       - name: Ejecutar tests de Django
         env:
           SECRET_KEY: 'clave-secreta-temporal-solo-para-tests'
