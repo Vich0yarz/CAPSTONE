@@ -240,7 +240,7 @@ def login_view(request):
             password=form.cleaned_data["password"],
         )
         if user is not None:
-            login(request, user)
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             return redirect("home")
         # Mensaje genérico: no revela si el correo existe o no
         form.add_error(None, "Correo o contraseña incorrectos.")
