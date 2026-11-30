@@ -8,6 +8,7 @@
   <link rel="icon" type="image/png" href="{% static 'img/icono.png' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/nuvempry.css' %}">
+  <link rel="stylesheet" href="{% static 'css/movil.css' %}" media="(max-width: 767.98px)">
   <script src="{% static 'js/app.js' %}"></script>
 </head>
 <body>
@@ -118,6 +119,7 @@
        data-csrf="{{ csrf_token }}"></div>
 
   <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+  <script src="{% static 'js/movil.js' %}"></script>
   <script src="{% static 'js/tour.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>
