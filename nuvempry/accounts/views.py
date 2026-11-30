@@ -240,7 +240,7 @@ def login_view(request):
             password=form.cleaned_data["password"],
         )
         if user is not None:
-            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            login(request, user)
             return redirect("home")
         # Mensaje genérico: no revela si el correo existe o no
         form.add_error(None, "Correo o contraseña incorrectos.")
@@ -282,7 +282,7 @@ def register_view(request):
         except IntegrityError:
             form.add_error(None, "No se pudo completar el registro. Intenta nuevamente.")
         else:
-            login(request, usuario)
+            login(request, usuario, backend="django.contrib.auth.backends.ModelBackend")
             request.session["iniciar_tour"] = True
             return redirect("home")
     # Si hubo errores, volver al paso donde está el problema
