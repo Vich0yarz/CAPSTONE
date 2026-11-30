@@ -11,7 +11,16 @@ from audit.models import Audit
 CLAVE = "ClaveSegura123!"
 
 
+class ClienteFetch(Client):
+    """Simula fetch(): los errores llegan como 403/404 en vez de redirigir."""
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("HTTP_SEC_FETCH_MODE", "cors")
+        super().__init__(*args, **kwargs)
+
+
 class Base(TestCase):
+    client_class = ClienteFetch
+
     def crear(self, mail, rol, rut=11111111, dv="1", owner=False):
         empresa, _ = Company.objects.get_or_create(
             rut_company=rut, defaults={"dv": dv, "name_company": f"Empresa {rut}"}
@@ -482,3 +491,26 @@ class HomeTests(Base):
         self.client.force_login(dueno)
         reponer = {p["nombre"]: p["estado"] for p in self.client.get(reverse("home")).context["por_reponer"]}
         self.assertEqual(reponer, {"Agotado": "Agotado", "Poco": "Stock bajo"})
+
+
+class RedireccionErroresTests(Base):
+    NAV = {"HTTP_SEC_FETCH_MODE": "navigate"}
+
+    def test_sin_permiso_va_al_home(self):
+        self.client.force_login(self.crear("op@a.cl", "Operativo"))
+        r = self.client.get(reverse("administracion"), **self.NAV)
+        self.assertRedirects(r, reverse("home"))
+
+    @override_settings(DEBUG=False)
+    def test_url_inexistente_logeado_va_al_home(self):
+        self.client.force_login(self.crear("op@a.cl", "Operativo"))
+        self.assertRedirects(self.client.get("/no-existe/", **self.NAV), reverse("home"))
+
+    @override_settings(DEBUG=False)
+    def test_url_inexistente_anonimo_va_al_login(self):
+        self.assertRedirects(self.client.get("/no-existe/", **self.NAV), reverse("login"))
+
+    def test_fetch_sigue_recibiendo_403(self):
+        self.client.force_login(self.crear("op@a.cl", "Operativo"))
+        r = self.client.get(reverse("administracion"), HTTP_SEC_FETCH_MODE="cors")
+        self.assertEqual(r.status_code, 403)
