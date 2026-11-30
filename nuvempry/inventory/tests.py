@@ -1,11 +1,14 @@
-from unittest import mock
-
 from django.urls import reverse
+from django.db import IntegrityError, connection, transaction
+from django.test import TransactionTestCase
 
 from accounts.tests_views import Base
 from audit.models import Audit
-
+from unittest import mock
+from unittest import skipUnless
 from .models import Item
+
+import threading
 
 
 def es_json(r):
@@ -109,7 +112,7 @@ class CrearProductoTests(InventarioBase):
         for datos in invalidos:
             r = self.client.post(reverse("producto_nuevo"), datos)
             self.assertEqual(r.status_code, 200, datos)
-            self.assertFalse(es_json(r), datos)  # vuelve el formulario con errores
+            self.assertFalse(es_json(r), datos)
         self.assertFalse(Item.objects.exists())
         self.assertFalse(Audit.objects.exists())
 
@@ -118,6 +121,38 @@ class CrearProductoTests(InventarioBase):
             with self.assertRaises(RuntimeError):
                 self.client.post(reverse("producto_nuevo"), {"name_item": "X", "stock": 1})
         self.assertFalse(Item.objects.exists())
+
+    def test_stock_texto_rechazado(self):
+        r = self.client.post(reverse("producto_nuevo"), {"name_item": "X", "stock": "abc"})
+        self.assertFalse(es_json(r))
+        self.assertFalse(Item.objects.exists())
+
+    def test_longitud_255_acepta_256_rechaza(self):
+        ok = ("Áñ#ü" * 64)[:255]
+        self.assertTrue(self.client.post(reverse("producto_nuevo"), {"name_item": ok, "stock": 1}).json()["ok"])
+        r = self.client.post(reverse("producto_nuevo"), {"name_item": "A" * 256, "stock": 1})
+        self.assertFalse(es_json(r))
+        self.assertEqual(Item.objects.count(), 1)
+
+    def test_xss_se_escapa(self):
+        payload = '<script>alert("XSS")</script>'
+        self.client.post(reverse("producto_nuevo"),
+                         {"name_item": payload, "detail": "<img src=x onerror=alert(1)>", "stock": 1})
+        p = Item.objects.get()
+        for url in (reverse("inventario"), reverse("producto_detalle", args=[p.pk]), reverse("auditoria")):
+            r = self.client.get(url)
+            self.assertNotContains(r, "<script>alert", msg_prefix=url)
+            self.assertNotContains(r, "<img src=x", msg_prefix=url)
+        self.assertContains(self.client.get(reverse("inventario")), "&lt;script&gt;")
+
+
+class RestriccionesBDTests(InventarioBase):
+    def test_check_stock_no_negativo(self):
+        p = self.producto(stock=5)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Item.objects.filter(pk=p.pk).update(stock=-2)
+        p.refresh_from_db()
+        self.assertEqual(p.stock, 5)
 
 
 class PermisosTests(InventarioBase):
@@ -302,6 +337,14 @@ class EliminarTests(InventarioBase):
         self.assertEqual(padre.stock, 5)
         self.assertFalse(Item.objects.filter(pk=s1.pk).exists())
 
+    def test_historial_previo_se_conserva(self):
+        self.client.post(reverse("producto_nuevo"), {"name_item": "Cable", "stock": 5})
+        p = Item.objects.get()
+        self.client.post(reverse("actualizar_stock", args=[p.pk]), {"stock": 8})
+        self.client.post(reverse("eliminar_producto", args=[p.pk]))
+        eventos = set(Audit.objects.values_list("event_type", flat=True))
+        self.assertEqual(eventos, {Audit.PRODUCT_CREATED, Audit.STOCK_UPDATED, Audit.PRODUCT_DELETED})
+
 
 class AuditoriaTests(InventarioBase):
     def test_solo_el_propietario_ve_la_auditoria_de_su_empresa(self):
@@ -428,3 +471,63 @@ class ActualizarStockTests(InventarioBase):
         self.assertEqual(r.status_code, 404)
         ajeno_item.refresh_from_db()
         self.assertEqual(ajeno_item.stock, 10)
+
+    def test_decimal_rechazado(self):
+        p = self.producto(stock=10)
+        self.assertEqual(self.post_stock(p, "2.5").status_code, 400)
+
+    def test_falla_auditoria_revierte_stock(self):
+        p = self.producto(stock=40)
+        with mock.patch("inventory.services._registrar", side_effect=RuntimeError("fallo")):
+            with self.assertRaises(RuntimeError):
+                self.post_stock(p, 50)
+        p.refresh_from_db()
+        self.assertEqual(p.stock, 40)
+
+    def test_producto_inexistente_y_campos_extra(self):
+        r = self.client.post(reverse("actualizar_stock", args=[99999]), {"stock": 100})
+        self.assertEqual(r.status_code, 404)
+        p = self.producto(stock=10)
+        self.client.post(reverse("actualizar_stock", args=[p.pk]),
+                         {"stock": 12, "tipo": "ILEGAL", "company": 22222222, "producto_id": 99999})
+        p.refresh_from_db()
+        self.assertEqual((p.stock, p.company), (12, self.empresa))
+
+    def test_doble_envio_no_duplica(self):
+        p = self.producto(stock=20)
+        self.post_stock(p, 25)
+        r = self.post_stock(p, 25)
+        self.assertFalse(r.json()["hubo_cambios"])
+        self.assertEqual(Audit.objects.count(), 1)
+
+
+@skipUnless(connection.vendor == "postgresql", "select_for_update requiere PostgreSQL")
+class ConcurrenciaTests(TransactionTestCase):
+    serialized_rollback = True
+
+    def test_dos_actualizaciones_simultaneas_quedan_consistentes(self):
+        from accounts.models import Company, Role, User
+        from inventory import services
+        empresa = Company.objects.create(rut_company=11111111, dv="1", name_company="E")
+        u = User.objects.create_user("d@a.cl", "ClaveSegura123!", company=empresa,
+                                     role=Role.objects.get(name_role="Propietario"),
+                                     name_user="N", surname_user="S", is_owner=True)
+        p = Item.objects.create(company=empresa, name_item="X", stock=10)
+        barrera = threading.Barrier(2)
+
+        def tarea(valor):
+            barrera.wait()
+            try:
+                services.actualizar_stock(u, p.pk, valor)
+            finally:
+                connection.close()
+
+        hilos = [threading.Thread(target=tarea, args=(v,)) for v in (3, 7)]
+        [h.start() for h in hilos]; [h.join() for h in hilos]
+
+        p.refresh_from_db()
+        self.assertIn(p.stock, (3, 7))
+        a1, a2 = Audit.objects.order_by("id_audit")
+        self.assertEqual(a1.past_count, 10)
+        self.assertEqual(a2.past_count, a1.past_count + a1.move_quantity)
+        self.assertGreaterEqual(p.stock, 0)

@@ -145,6 +145,17 @@ class AuditoriaVistaTests(AuditBase):
         r = self.client.get(reverse("auditoria"))
         self.assertRedirects(r, reverse("login"))
 
+    def test_auditoria_inmutable(self):
+        reg = self.registrar()
+        for url in (f"/auditoria/{reg.pk}/editar/", f"/auditoria/{reg.pk}/eliminar/",
+                    f"/auditoria/item/{reg.pk}/editar/"):
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+            self.assertEqual(self.client.post(url).status_code, 404, url)
+        self.client.post(reverse("auditoria_item_detalle", args=[reg.pk]), {"involved": "X"})
+        reg.refresh_from_db()
+        self.assertEqual(reg.involved, "Camisa")
+        self.assertEqual(Audit.objects.count(), 1)
+
 
 class DetalleItemAuditoriaTests(AuditBase):
     def test_encuentra_subproducto_por_sku(self):

@@ -1,5 +1,5 @@
 from django.contrib.auth import authenticate
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 
 from accounts.models import Company, Role, User
 
@@ -15,15 +15,17 @@ class LoginTests(TestCase):
             company=self.company, role=self.role,
             name_user="Test", surname_user="Uno",
         )
+        self.request = RequestFactory().post("/login/")
 
     def test_login_correcto(self):
-        user = authenticate(username="test@correo.cl", password="ClaveSegura123!")
+        user = authenticate(self.request, username="test@correo.cl", password="ClaveSegura123!")
         self.assertIsNotNone(user)
 
     def test_clave_incorrecta(self):
-        user = authenticate(username="test@correo.cl", password="otra_clave")
+        user = authenticate(self.request, username="test@correo.cl", password="otra_clave")
         self.assertIsNone(user)
 
-    def test_hash_es_argon2(self):
+    def test_hash_es_argon2(self):  # USR-08
         user = User.objects.get(pk="test@correo.cl")
         self.assertTrue(user.password.startswith("argon2$"))
+        self.assertNotIn("ClaveSegura123!", user.password)

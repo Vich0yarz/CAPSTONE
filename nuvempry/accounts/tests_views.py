@@ -1,10 +1,12 @@
 from django.test import Client, TestCase
 from django.core.exceptions import ValidationError
-from accounts.forms import calcular_dv, parsear_rut
 from django.urls import reverse
+from django.test import override_settings
 
+from accounts.forms import calcular_dv, parsear_rut
 from accounts.models import Company, Role, User
 from inventory.models import Item
+from audit.models import Audit
 
 CLAVE = "ClaveSegura123!"
 
@@ -168,6 +170,40 @@ class LoginRegistroTests(Base):
             self.assertEqual(r.status_code, 200)
         self.assertFalse(Company.objects.exists())
 
+    def test_login_correo_inexistente_mismo_mensaje(self):
+        self.crear("existe@a.cl", "Lector")
+        r1 = self.client.post(reverse("login"), {"mail_user": "existe@a.cl", "password": "Erronea123"})
+        r2 = self.client.post(reverse("login"), {"mail_user": "noexiste@a.cl", "password": "Erronea123"})
+        self.assertEqual(r1.context["form"].non_field_errors(), r2.context["form"].non_field_errors())
+        self.assertContains(r2, "incorrectos")
+
+    def test_contrasenas_debiles_muestran_error(self):
+        for clave in ["Ab1!", "password123", "123456789"]:
+            r = self.client.post(reverse("register"), {**self.datos, "password": clave, "password2": clave})
+            self.assertEqual(r.status_code, 200, clave)
+            self.assertTrue(r.context["form"].errors.get("password"), clave)
+            self.assertEqual(r.context["paso_inicial"], 1)
+        self.assertFalse(Company.objects.exists())
+
+    def test_rut_con_letras_y_muy_corto(self):
+        for rut in ["12.34A.678-5", "1-9"]:
+            r = self.client.post(reverse("register"), {**self.datos, "rut_company": rut})
+            self.assertEqual(r.context["paso_inicial"], 2, rut)
+        self.assertFalse(Company.objects.exists())
+
+    def test_registro_inicia_tour(self):
+        self.client.post(reverse("register"), self.datos)
+        self.assertTrue(self.client.session.get("iniciar_tour"))
+
+    @override_settings(AXES_FAILURE_LIMIT=5)
+    def test_bloqueo_tras_intentos_fallidos(self):
+        self.crear("a@a.cl", "Lector")
+        for _ in range(5):
+            self.client.post(reverse("login"), {"mail_user": "a@a.cl", "password": "mala"})
+        r = self.client.post(reverse("login"), {"mail_user": "a@a.cl", "password": CLAVE})
+        self.assertNotEqual(r.status_code, 302)
+        self.assertEqual(self.client.get(reverse("home")).status_code, 302)
+
 
 class TrabajadorTests(Base):
     def datos(self, **extra):
@@ -223,6 +259,20 @@ class TrabajadorTests(Base):
         r = self.client.post(reverse("administracion"), self.datos())
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "ya está registrado")
+
+    def test_error_reabre_la_ventana(self):
+        dueno = self.crear("dueno@a.cl", "Propietario", owner=True)
+        self.client.force_login(dueno)
+        r = self.client.post(reverse("administracion"), self.datos(password2="otra"))
+        self.assertTrue(r.context["abrir_form"])
+
+    def test_lector_no_puede_agregar_ni_eliminar(self):
+        self.crear("emp@a.cl", "Operativo")
+        self.client.force_login(self.crear("lec@a.cl", "Lector"))
+        self.assertEqual(self.client.post(reverse("administracion"), self.datos()).status_code, 403)
+        self.assertEqual(self.client.post(reverse("eliminar_usuario"), {"mail_user": "emp@a.cl"}).status_code, 403)
+        self.assertFalse(User.objects.filter(pk="nuevo@a.cl").exists())
+        self.assertTrue(User.objects.filter(pk="emp@a.cl").exists())
 
 class ConfiguracionTests(Base):
     def test_requiere_sesion(self):
@@ -366,11 +416,69 @@ class ReglasDeProteccionTests(Base):
 
 
 class CsrfTests(Base):
-    def test_post_sin_token_es_rechazado(self):
+    def test_post_sin_token_es_rechazado_en_todas_las_rutas_sensibles(self):
         dueno = self.crear("dueno@a.cl", "Propietario", owner=True)
         self.crear("emp@a.cl", "Operativo")
-        cliente = Client(enforce_csrf_checks=True)  # este cliente SÍ exige el token
+        item = Item.objects.create(company=dueno.company, name_item="X", stock=5)
+
+        anonimo = Client(enforce_csrf_checks=True)
+        for nombre in ("login", "register"):
+            self.assertEqual(anonimo.post(reverse(nombre), {}).status_code, 403, nombre)
+
+        cliente = Client(enforce_csrf_checks=True)
         cliente.force_login(dueno)
-        r = cliente.post(reverse("eliminar_usuario"), {"mail_user": "emp@a.cl"})
-        self.assertEqual(r.status_code, 403)
+        casos = [
+            (reverse("administracion"), {"mail_user": "x@a.cl"}),
+            (reverse("eliminar_usuario"), {"mail_user": "emp@a.cl"}),
+            (reverse("cambiar_rol"), {"mail_user": "emp@a.cl", "role": 1}),
+            (reverse("configuracion"), {"accion": "datos", "name_user": "Z", "surname_user": "Z"}),
+            (reverse("eliminar_cuenta"), {"password": CLAVE}),
+            (reverse("producto_nuevo"), {"name_item": "Y", "stock": 1}),
+            (reverse("actualizar_stock", args=[item.pk]), {"stock": 9}),
+            (reverse("eliminar_producto", args=[item.pk]), {}),
+            (reverse("logout"), {}),
+        ]
+        for url, datos in casos:
+            self.assertEqual(cliente.post(url, datos).status_code, 403, url)
+
         self.assertTrue(User.objects.filter(pk="emp@a.cl").exists())
+        item.refresh_from_db()
+        self.assertEqual(item.stock, 5)
+
+
+class TourTests(Base):
+    def test_desactivar_tour(self):
+        self.client.force_login(self.crear("dueno@a.cl", "Propietario", owner=True))
+        s = self.client.session; s["iniciar_tour"] = True; s.save()
+        self.assertEqual(self.client.get(reverse("desactivar_tour")).status_code, 405)
+        r = self.client.post(reverse("desactivar_tour"))
+        self.assertEqual(r.json(), {"ok": True})
+        self.assertNotIn("iniciar_tour", self.client.session)
+
+    def test_context_processor_segun_rol(self):
+        self.client.force_login(self.crear("dueno@a.cl", "Propietario", owner=True))
+        self.assertIn("tour_pasos", self.client.get(reverse("home")).context)
+        self.client.force_login(self.crear("lec@a.cl", "Lector"))
+        self.assertNotIn("tour_pasos", self.client.get(reverse("home")).context)
+
+
+class HomeTests(Base):
+    def test_requiere_sesion(self):
+        self.assertEqual(self.client.get(reverse("home")).status_code, 302)
+
+    def test_dashboard_vacio_responde(self):
+        self.client.force_login(self.crear("dueno@a.cl", "Propietario", owner=True))
+        r = self.client.get(reverse("home"))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.context["por_reponer"], [])
+
+    def test_por_reponer_agotado_y_stock_bajo_solo_de_su_empresa(self):
+        dueno = self.crear("dueno@a.cl", "Propietario", owner=True)
+        ajeno = self.crear("otro@b.cl", "Propietario", rut=22222222, dv="2", owner=True)
+        Item.objects.create(company=dueno.company, name_item="Agotado", stock=0)
+        Item.objects.create(company=dueno.company, name_item="Poco", stock=2)
+        Item.objects.create(company=dueno.company, name_item="Lleno", stock=50)
+        Item.objects.create(company=ajeno.company, name_item="Ajeno", stock=0)
+        self.client.force_login(dueno)
+        reponer = {p["nombre"]: p["estado"] for p in self.client.get(reverse("home")).context["por_reponer"]}
+        self.assertEqual(reponer, {"Agotado": "Agotado", "Poco": "Stock bajo"})
