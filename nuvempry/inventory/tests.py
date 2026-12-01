@@ -302,7 +302,7 @@ class SubproductoTests(InventarioBase):
         padre = self.producto("Camisa", price=1000)
         s = self.sub(padre)
         self.client.post(reverse("editar_producto", args=[s.pk]),
-                         {"detail": "Talla L", "name_item": "Hackeado", "price": 1})
+                         {"code_sku": s.code_sku, "detail": "Talla L", "name_item": "Hackeado", "price": 1})
         s.refresh_from_db()
         self.assertEqual((s.detail, s.name_item, s.price), ("Talla L", "Camisa", 1000))
         self.assertEqual(Audit.objects.get().event_type, Audit.SUBPRODUCT_UPDATED)
