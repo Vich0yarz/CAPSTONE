@@ -12,6 +12,7 @@ ETIQUETAS = {
     "category": "categoría",
     "detail": "detalle",
     "price": "precio",
+    "code_sku": "código SKU",
 }
 CAMPOS_COMPARTIDOS = ("name_item", "category", "price")  # el subproducto los hereda
 
@@ -34,7 +35,7 @@ def _normalizar(campo, valor):
     return valor
 
 
-def _registrar(usuario, empresa, evento, involucrado, cantidad=None, stock_previo=None):
+def _registrar(usuario, empresa, evento, involucrado, cantidad=None, stock_previo=None, item=None):
     Audit.objects.create(
         company=empresa,
         event_type=evento,
@@ -42,6 +43,9 @@ def _registrar(usuario, empresa, evento, involucrado, cantidad=None, stock_previ
         move_quantity=cantidad,
         past_count=stock_previo,
         user_mail=usuario.mail_user,
+        item=item,
+        category=item.category if item else None,
+        unit_price=item.price if item else None,
     )
 
 
@@ -73,6 +77,7 @@ def crear_producto(usuario, datos):
         _etiqueta(item),
         cantidad=item.stock,
         stock_previo=0,
+        item=item,
     )
     return item
 
@@ -98,6 +103,7 @@ def crear_subproducto(usuario, padre, sku, stock, detalle):
         _etiqueta(sub),
         cantidad=sub.stock,
         stock_previo=0,
+        item=sub,
     )
     return sub
 
@@ -120,17 +126,23 @@ def editar_producto(usuario, item, datos):
 
     item.save(update_fields=list(cambios))
     detalle = "; ".join(
-        f"{ETIQUETAS[c].capitalize()}: {_fmt(a)} → {_fmt(n)}"
+        f"{ETIQUETAS[c][0].upper() + ETIQUETAS[c][1:]}: {_fmt(a)} → {_fmt(n)}"
         for c, (a, n) in cambios.items()
     )
     evento = Audit.SUBPRODUCT_UPDATED if item.parent_id else Audit.PRODUCT_UPDATED
-    _registrar(usuario, item.company, evento, f"{_etiqueta(item)}\n{detalle}")
+    _registrar(
+        usuario, 
+        item.company, 
+        evento, 
+        f"{_etiqueta(item)}\n{detalle}",
+        item=item,
+    )
 
     # Los subproductos heredan nombre, categoría y precio del producto original
     compartidos = {c: n for c, (a, n) in cambios.items() if c in CAMPOS_COMPARTIDOS}
     if compartidos and item.parent_id is None:
         campos_heredados = "; ".join(
-            f"{ETIQUETAS[c].capitalize()}: {_fmt(cambios[c][0])} → {_fmt(n)}"
+            f"{ETIQUETAS[c][0].upper() + ETIQUETAS[c][1:]}: {_fmt(cambios[c][0])} → {_fmt(n)}"
             for c, n in compartidos.items()
         )
         for sub in item.subproducts.select_for_update():
@@ -142,6 +154,7 @@ def editar_producto(usuario, item, datos):
                 item.company,
                 Audit.SUBPRODUCT_UPDATED,
                 f"{_etiqueta(sub)}\n{campos_heredados}",
+                item=sub,
             )
     return item, True
 
@@ -159,6 +172,7 @@ def eliminar_producto(usuario, item):
             _etiqueta(it),
             cantidad=-it.stock,
             stock_previo=it.stock,
+            item=it,
         )
     item.delete()
 
@@ -176,7 +190,7 @@ def _recalcular_stock_padre(padre):
 
 
 @transaction.atomic
-def actualizar_stock(usuario, pk, nuevo_stock):
+def actualizar_stock(usuario, pk, nuevo_stock, es_ajuste=False):
     """Actualiza el stock de un ítem (o subproducto) y registra el evento en auditoría."""
     if nuevo_stock < 0 or nuevo_stock > 9999:
         raise ValueError("El stock debe estar entre 0 y 9999.")
@@ -194,6 +208,13 @@ def actualizar_stock(usuario, pk, nuevo_stock):
 
     if diferencia == 0:
         return item, False, None
+
+    if es_ajuste and diferencia > 0:
+        raise ValueError("El ajuste sin venta solo puede bajar el stock.")
+    if es_ajuste:
+        evento = Audit.SUBPRODUCT_STOCK_ADJUSTED if item.parent_id else Audit.STOCK_ADJUSTED
+    else:
+        evento = Audit.SUBPRODUCT_STOCK_UPDATED if item.parent_id else Audit.STOCK_UPDATED
 
     item.stock = nuevo_stock
     item.save(update_fields=["stock"])
@@ -213,5 +234,6 @@ def actualizar_stock(usuario, pk, nuevo_stock):
         involucrado,
         cantidad=diferencia,
         stock_previo=stock_previo,
+        item=item,
     )
     return item, True, stock_padre

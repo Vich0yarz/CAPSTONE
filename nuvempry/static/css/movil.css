@@ -116,6 +116,7 @@ html.app-zoom .modal { --bs-modal-width: auto; }
 .nv-card-stock > div[style*="height"] { height: auto !important; min-height: 4.5rem; }
 .nv-stock-btn { padding-top: .55rem !important; padding-bottom: .55rem !important; }
 .nv-check { width: 2.75rem !important; height: 2.75rem !important; }
+.nv-ajuste { width: 2.75rem !important; height: 2.75rem !important; }
 .nv-cancelar { width: 2.25rem !important; height: 2.75rem !important; }
 
 /* ---------- Usuarios ---------- */

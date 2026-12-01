@@ -46,6 +46,7 @@
     {% for e in form2.code_sku.errors %}<div class="nv-error mb-2">{{ e }}</div>{% endfor %}
     {% include "accounts/_campo.html" with campo=form2.stock %}
     {% include "accounts/_campo.html" with campo=form2.detail %}
+    {% include "inventory/_subir_fotos.html" %}
   </div>
   <div class="modal-footer border-0">
     <button type="button" class="btn btn-outline-secondary" data-modal-url="{% url 'subproducto_nuevo' padre.pk %}">Cambiar SKU</button>

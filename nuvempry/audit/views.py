@@ -23,6 +23,7 @@ TIPOS_EVENTO = [
     ("SUBPRODUCT_UPDATED", "Subproducto editado"),
     ("SUBPRODUCT_DELETED", "Subproducto eliminado"),
     ("STOCK_UPDATED", "Stock actualizado"),
+    ("STOCK_ADJUSTED", "Stock actualizado (sin venta)"),
 ]
 
 
@@ -60,7 +61,8 @@ def auditoria(request):
                 then=F("move_quantity"),
             ),
             When(
-                event_type__in=[Audit.STOCK_UPDATED, Audit.SUBPRODUCT_STOCK_UPDATED],
+                event_type__in=[Audit.STOCK_UPDATED, Audit.SUBPRODUCT_STOCK_UPDATED,
+                                Audit.STOCK_ADJUSTED, Audit.SUBPRODUCT_STOCK_ADJUSTED],
                 past_count__isnull=False,
                 move_quantity__isnull=False,
                 then=ExpressionWrapper(
@@ -79,6 +81,8 @@ def auditoria(request):
     if evento:
         if evento == "STOCK_UPDATED":
             qs = qs.filter(event_type__in=[Audit.STOCK_UPDATED, Audit.SUBPRODUCT_STOCK_UPDATED])
+        elif evento == "STOCK_ADJUSTED":
+            qs = qs.filter(event_type__in=[Audit.STOCK_ADJUSTED, Audit.SUBPRODUCT_STOCK_ADJUSTED])
         else:
             qs = qs.filter(event_type=evento)
 
@@ -197,7 +201,9 @@ def detalle_item_auditoria(request, pk):
     registro = get_object_or_404(Audit, pk=pk, company=request.user.company)
     item = None
 
-    if registro.sku_involucrado:
+    if registro.item_id:
+        item = registro.item
+    elif registro.sku_involucrado:
         item = Item.objects.filter(
             company=request.user.company,
             code_sku=registro.sku_involucrado

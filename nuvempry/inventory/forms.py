@@ -42,8 +42,21 @@ class ProductoCrearForm(ProductoEditarForm):
 
 
 class SubproductoEditarForm(EstiloMixin, forms.Form):
-    """De un subproducto solo se edita el detalle; lo demás se hereda del original."""
+    code_sku = forms.CharField(
+        label="Código SKU", max_length=64,
+        validators=[RegexValidator(r"^[A-Za-z0-9_-]+$", "Usa solo letras, números, guion y guion bajo.")],
+    )
     detail = forms.CharField(label="Detalle (opcional)", max_length=255, required=False)
+
+    def __init__(self, empresa, item, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.empresa, self.item = empresa, item
+
+    def clean_code_sku(self):
+        sku = self.cleaned_data["code_sku"].strip().upper()
+        if Item.objects.filter(company=self.empresa, code_sku=sku).exclude(pk=self.item.pk).exists():
+            raise forms.ValidationError("Ese código SKU ya existe en tu empresa.")
+        return sku
 
 
 class SkuForm(EstiloMixin, forms.Form):

@@ -121,7 +121,9 @@ def editar_producto(request, pk):
     item = get_object_or_404(Item, pk=pk, company=request.user.company)
     es_sub = item.parent_id is not None
     if es_sub:
-        form = SubproductoEditarForm(request.POST or None, initial={"detail": item.detail})
+        form = SubproductoEditarForm(request.user.company, item, request.POST or None, initial={
+            "code_sku": item.code_sku, "detail": item.detail
+        })
     else:
         form = ProductoEditarForm(request.POST or None, initial={
             "name_item": item.name_item, "category": item.category,
@@ -129,9 +131,13 @@ def editar_producto(request, pk):
         })
 
     if request.method == "POST" and form.is_valid():
-        _, hubo_cambios = services.editar_producto(request.user, item, form.cleaned_data)
-        return _ok(request, "Cambios guardados." if hubo_cambios else "No había cambios que guardar.",
-                   ver=item.pk)
+        try:
+            _, hubo_cambios = services.editar_producto(request.user, item, form.cleaned_data)
+        except IntegrityError:  # otro usuario tomó el mismo SKU justo antes
+            form.add_error("code_sku", "Ese código SKU ya existe en tu empresa.")
+        else:
+            return _ok(request, "Cambios guardados." if hubo_cambios else "No había cambios que guardar.",
+                       ver=item.pk)
     return render(request, FRAG + "editar.html", {"item": item, "form": form, "es_sub": es_sub})
 
 
@@ -187,8 +193,11 @@ def actualizar_stock(request, pk):
     except ValueError:
         return JsonResponse({"ok": False, "error": "Cantidad de stock inválida (0 a 9999)."}, status=400)
 
+    es_ajuste = request.POST.get("tipo") == "ajuste"
     try:
-        item, hubo_cambios, stock_padre = services.actualizar_stock(request.user, pk, nuevo_stock)
+        item, hubo_cambios, stock_padre = services.actualizar_stock(
+            request.user, pk, nuevo_stock, es_ajuste=es_ajuste
+        )
     except Item.DoesNotExist:
         return JsonResponse({"ok": False, "error": "Producto no encontrado."}, status=404)
     except ValueError as err:

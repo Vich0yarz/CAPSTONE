@@ -11,6 +11,8 @@ class Audit(models.Model):
     SUBPRODUCT_DELETED = "SUBPRODUCT_DELETED"
     STOCK_UPDATED = "STOCK_UPDATED"
     SUBPRODUCT_STOCK_UPDATED = "SUBPRODUCT_STOCK_UPDATED"
+    STOCK_ADJUSTED = "STOCK_ADJUSTED",
+    SUBPRODUCT_STOCK_ADJUSTED = "SUBPRODUCT_STOCK_ADJUSTED",
 
     EVENTOS = {
         PRODUCT_CREATED: "Producto creado",
@@ -21,6 +23,8 @@ class Audit(models.Model):
         SUBPRODUCT_DELETED: "Subproducto eliminado",
         STOCK_UPDATED: "Stock actualizado",
         SUBPRODUCT_STOCK_UPDATED: "Stock actualizado",
+        STOCK_ADJUSTED: "Ajuste stock sin ventas",
+        SUBPRODUCT_STOCK_ADJUSTED: "Ajuste stock sin ventas",
     }
 
     id_audit = models.AutoField(primary_key=True)
@@ -33,6 +37,13 @@ class Audit(models.Model):
     past_count = models.IntegerField(null=True, blank=True)
     date_time = models.DateTimeField(auto_now_add=True)
     user_mail = models.CharField(max_length=255)
+    item = models.ForeignKey(
+        "inventory.Item", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="eventos_auditoria",
+        db_column="id_item",
+    )
+    category = models.CharField(max_length=255, null=True, blank=True)
+    unit_price = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         db_table = "audit"
@@ -56,7 +67,7 @@ class Audit(models.Model):
         """Extrae qué campo se editó (ej: 'Nombre', 'Precio') si existe en la segunda línea."""
         lineas = self.involved.split("\n")
         if len(lineas) > 1:
-            campos = re.findall(r"(Nombre|Categoría|Detalle|Precio):", lineas[1], flags=re.IGNORECASE)
+            campos = re.findall(r"(Nombre|Categoría|Detalle|Precio|Código SKU):", lineas[1], flags=re.IGNORECASE)
             if campos:
                 return ", ".join(c.capitalize() for c in campos)
         return None
@@ -66,7 +77,7 @@ class Audit(models.Model):
         """Quita el prefijo 'Nombre: ', 'Precio: ', etc. de la segunda línea."""
         lineas = self.involved.split("\n")
         if len(lineas) > 1:
-            lineas[1] = re.sub(r"\b(Nombre|Categoría|Detalle|Precio):\s*", "", lineas[1], flags=re.IGNORECASE)
+            lineas[1] = re.sub(r"\b(Nombre|Categoría|Detalle|Precio|Código SKU):\s*", "", lineas[1], flags=re.IGNORECASE)
         return "\n".join(lineas)
 
     @property
@@ -95,17 +106,28 @@ class Audit(models.Model):
     @property
     def stock_legible(self):
         """Devuelve el stock formateado: '10 → 5' al actualizar, '10' al crear/eliminar, o None."""
-        if self.event_type in (self.PRODUCT_CREATED, self.SUBPRODUCT_CREATED):
+        if self.event_type in (
+            self.PRODUCT_CREATED, 
+            self.SUBPRODUCT_CREATED
+        ):
             if self.move_quantity is not None:
                 return str(self.move_quantity)
             if self.past_count is not None:
                 return str(self.past_count)
             return None
 
-        if self.event_type in (self.PRODUCT_DELETED, self.SUBPRODUCT_DELETED):
+        if self.event_type in (
+            self.PRODUCT_DELETED, 
+            self.SUBPRODUCT_DELETED
+        ):
             return str(self.past_count) if self.past_count is not None else None
 
-        if self.event_type in (self.STOCK_UPDATED, self.SUBPRODUCT_STOCK_UPDATED):
+        if self.event_type in (
+            self.STOCK_UPDATED, 
+            self.SUBPRODUCT_STOCK_UPDATED,
+            self.STOCK_ADJUSTED,
+            self.SUBPRODUCT_STOCK_ADJUSTED
+        ):
             if self.past_count is not None and self.move_quantity is not None:
                 nuevo = self.past_count + self.move_quantity
                 return f"{self.past_count} → {nuevo}"

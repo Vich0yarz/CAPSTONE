@@ -11,6 +11,7 @@
     {% for e in form.non_field_errors %}<div class="alert alert-danger py-2">{{ e }}</div>{% endfor %}
     {% if es_sub %}
       <p class="text-secondary">Nombre, categoría y precio se heredan del producto original y se editan desde él.</p>
+      {% include "accounts/_campo.html" with campo=form.code_sku %}
       {% include "accounts/_campo.html" with campo=form.detail %}
     {% else %}
       <p class="text-secondary">El stock ({{ item.stock }}) cambia con entradas y salidas, no desde aquí.</p>

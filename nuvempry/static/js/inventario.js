@@ -36,6 +36,9 @@
       return;
     }
     contenido.innerHTML = res.html;
+    contenido.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+      bootstrap.Tooltip.getOrCreateInstance(el);
+    });
     modal.show();
   }
 
@@ -142,6 +145,14 @@
 
     var diferencia = nuevoValor - original;
     var hayCambios = diferencia !== 0;
+
+    var btnAjuste = contenedor.querySelector(".nv-ajuste");
+    if (btnAjuste) {
+      var bajando = diferencia < 0;
+      btnAjuste.classList.toggle("d-none", !bajando);
+      btnAjuste.classList.toggle("d-flex", bajando);
+      btnAjuste.disabled = !bajando;
+    }
 
     btnCheck.disabled = !hayCambios;
     btnCheck.title = hayCambios ? "Confirmar cambio de stock" : "Sin cambios pendientes";
@@ -288,6 +299,77 @@
   document.addEventListener("pointerup", detenerHoldStock);
   document.addEventListener("pointercancel", detenerHoldStock);
 
+  // ---- Guardar stock: ✓ (venta normal) o caja (bajada sin venta) ----
+  function guardarStock(contenedor, esAjuste) {
+    if (!contenedor || contenedor.dataset.guardando === "1") return;
+
+    var nuevoValor = contenedor.dataset.stockActual !== undefined
+      ? parseInt(contenedor.dataset.stockActual, 10)
+      : parseInt(contenedor.dataset.stockOriginal, 10);
+
+    var btnCheck = contenedor.querySelector(".nv-check");
+    var btnCanc = contenedor.querySelector(".nv-cancelar");
+    var btnAjuste = contenedor.querySelector(".nv-ajuste");
+
+    contenedor.dataset.guardando = "1";
+    if (btnCheck) btnCheck.disabled = true;
+    if (btnCanc) btnCanc.disabled = true;
+    if (btnAjuste) btnAjuste.disabled = true;
+
+    var datos = new FormData();
+    datos.append("stock", nuevoValor);
+    if (esAjuste) datos.append("tipo", "ajuste");
+
+    fetch(contenedor.dataset.stockUrl, {
+      method: "POST",
+      headers: { "X-CSRFToken": obtenerCsrf() },
+      body: datos,
+      credentials: "same-origin"
+    })
+      .then(function (respuesta) {
+        if (respuesta.status === 403) {
+          mostrarError("No tienes permiso para actualizar el stock.");
+          return null;
+        }
+        return respuesta.json().then(function (data) {
+          if (!respuesta.ok || !data.ok) {
+            mostrarError(data.error || "No se pudo actualizar el stock.");
+            return null;
+          }
+          return data;
+        });
+      })
+      .then(function (data) {
+        delete contenedor.dataset.guardando;
+        if (!data) {
+          actualizarVistaStock(contenedor, nuevoValor);  // reactiva los botones tras un error
+          return;
+        }
+
+        contenedor.dataset.stockOriginal = data.stock;
+        actualizarVistaStock(contenedor, data.stock);    // diferencia 0 → oculta ✕ y la caja
+
+        if (data.parent_id && data.parent_stock !== null) {
+          var cardPadre = document.querySelector('.nv-card[data-item-id="' + data.parent_id + '"] .nv-unidades-padre');
+          if (cardPadre) {
+            cardPadre.textContent = formatearUnidades(data.parent_stock, true);
+          }
+          var ddStock = modalEl.querySelector("dl dd:nth-of-type(3)");
+          if (ddStock && ddStock.textContent.indexOf("unidad") !== -1) {
+            ddStock.textContent = data.parent_stock > STOCK_MAX
+              ? "+" + STOCK_MAX + " unidades"
+              : data.parent_stock + (data.parent_stock === 1 ? " unidad" : " unidades");
+          }
+        }
+      })
+      .catch(function () {
+        delete contenedor.dataset.guardando;
+        actualizarVistaStock(contenedor, nuevoValor);
+        mostrarError("No se pudo conectar con el servidor.");
+      });
+  }
+
+
   // ---- Delegación unificada de clics en tarjetas y controles ----
   document.addEventListener("click", function (e) {
     // 1. Cancelar cambio de stock (✕)
@@ -299,76 +381,23 @@
       return;
     }
 
-    // 2. Confirmar cambio de stock (✓)
+    // 2. Confirmar cambio de stock (✓) → cuenta como venta si baja
     var btnCheck = e.target.closest(".nv-check");
     if (btnCheck) {
-      if (btnCheck.disabled) return;
-      var contenedor = btnCheck.closest(".nv-card-stock");
-      if (!contenedor || contenedor.dataset.guardando === "1") return;
+      if (!btnCheck.disabled) guardarStock(btnCheck.closest(".nv-card-stock"), false);
+      return;
+    }
 
-      var nuevoValor = contenedor.dataset.stockActual !== undefined
-        ? parseInt(contenedor.dataset.stockActual, 10)
-        : parseInt(contenedor.dataset.stockOriginal, 10);
-
-      contenedor.dataset.guardando = "1";
-      btnCheck.disabled = true;
-      var btnCanc = contenedor.querySelector(".nv-cancelar");
-      if (btnCanc) btnCanc.disabled = true;
-
-      var datos = new FormData();
-      datos.append("stock", nuevoValor);
-
-      fetch(contenedor.dataset.stockUrl, {
-        method: "POST",
-        headers: { "X-CSRFToken": obtenerCsrf() },
-        body: datos,
-        credentials: "same-origin"
-      })
-        .then(function (respuesta) {
-          if (respuesta.status === 403) {
-            mostrarError("No tienes permiso para actualizar el stock.");
-            return null;
-          }
-          return respuesta.json().then(function (data) {
-            if (!respuesta.ok || !data.ok) {
-              mostrarError(data.error || "No se pudo actualizar el stock.");
-              return null;
-            }
-            return data;
-          });
-        })
-        .then(function (data) {
-          delete contenedor.dataset.guardando;
-          if (!data) return;
-
-          contenedor.dataset.stockOriginal = data.stock;
-          actualizarVistaStock(contenedor, data.stock);
-
-          if (data.parent_id && data.parent_stock !== null) {
-            var cardPadre = document.querySelector('.nv-card[data-item-id="' + data.parent_id + '"] .nv-unidades-padre');
-            if (cardPadre) {
-              cardPadre.textContent = formatearUnidades(data.parent_stock, true);
-            }
-            var ddStock = modalEl.querySelector("dl dd:nth-of-type(3)");
-            if (ddStock && ddStock.textContent.indexOf("unidad") !== -1) {
-              ddStock.textContent = data.parent_stock > STOCK_MAX
-                ? "+" + STOCK_MAX + " unidades"
-                : data.parent_stock + (data.parent_stock === 1 ? " unidad" : " unidades");
-            }
-          }
-        })
-        .catch(function () {
-          delete contenedor.dataset.guardando;
-          btnCheck.disabled = false;
-          if (btnCanc) btnCanc.disabled = false;
-          mostrarError("No se pudo conectar con el servidor.");
-        });
+    // 2b. Bajar sin contar como venta (caja)
+    var btnAjuste = e.target.closest(".nv-ajuste");
+    if (btnAjuste) {
+      if (!btnAjuste.disabled) guardarStock(btnAjuste.closest(".nv-card-stock"), true);
       return;
     }
 
     // 3. Abrir modal de detalle al pulsar la tarjeta
     if (holdActivo) return;
-    if (e.target.closest(".nv-stock-btn, .nv-check, .nv-cancelar, input, select, textarea")) return;
+    if (e.target.closest(".nv-stock-btn, .nv-check, .nv-cancelar, .nv-ajuste, input, select, textarea")) return;
     var el = e.target.closest("[data-modal-url]");
     if (!el) return;
     e.preventDefault();

@@ -3,8 +3,15 @@
     <h5 class="modal-title fw-bold mb-0" style="color: var(--nv-azul);">
       {% if item %}{{ item.name_item }}{% else %}{{ registro.titulo_involucrado }}{% endif %}
     </h5>
-    {% if item and item.code_sku %}
-      <span class="badge bg-light text-secondary border fw-normal mt-1">{{ item.code_sku }}</span>
+    {% if item and item.code_sku or item and item.category %}
+      <div class="d-flex flex-wrap gap-1 mt-1">
+        {% if item.code_sku %}
+          <span class="badge bg-light text-secondary border fw-normal">{{ item.code_sku }}</span>
+        {% endif %}
+        {% if item.category %}
+          <span class="badge bg-light text-secondary border fw-normal">{{ item.category }}</span>
+        {% endif %}
+      </div>
     {% endif %}
   </div>
   <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>

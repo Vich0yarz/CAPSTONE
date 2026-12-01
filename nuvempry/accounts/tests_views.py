@@ -6,6 +6,7 @@ from django.test import override_settings
 from accounts.forms import calcular_dv, parsear_rut
 from accounts.models import Company, Role, User
 from inventory.models import Item
+from inventory import services
 from audit.models import Audit
 
 CLAVE = "ClaveSegura123!"
@@ -514,3 +515,43 @@ class RedireccionErroresTests(Base):
         self.client.force_login(self.crear("op@a.cl", "Operativo"))
         r = self.client.get(reverse("administracion"), HTTP_SEC_FETCH_MODE="cors")
         self.assertEqual(r.status_code, 403)
+
+
+class DashboardCategoriaTests(Base):
+    def test_ventas_previas_conservan_categoria_al_crear_subproducto(self):
+        dueno = self.crear("dueno@a.cl", "Propietario", owner=True)
+        p = Item.objects.create(company=dueno.company, name_item="Camisa",
+                                category="Ropa", price=1000, stock=10)
+        services.actualizar_stock(dueno, p.pk, 7)                     # venta de 3 como producto simple
+        services.crear_subproducto(dueno, p, "CAM-0001", 5, "Talla M")  # pasa a ser carpeta
+        self.client.force_login(dueno)
+        series = self.client.get(reverse("home")).context["reportes_data"]["series"]
+        self.assertEqual([s["categoria"] for s in series], ["Ropa"])
+        self.assertEqual(sum(series[0]["ingresos"]), 3000)
+
+    def test_nombre_largo_conserva_categoria(self):
+        dueno = self.crear("dueno@a.cl", "Propietario", owner=True)
+        p = Item.objects.create(company=dueno.company, name_item="Pantalón de gabardina azul",
+                                category="Ropa", price=500, stock=10)
+        services.actualizar_stock(dueno, p.pk, 8)
+        self.client.force_login(dueno)
+        series = self.client.get(reverse("home")).context["reportes_data"]["series"]
+        self.assertEqual([s["categoria"] for s in series], ["Ropa"])
+
+    def test_renombrado_conserva_categoria_y_precio_historico(self):
+        dueno = self.crear("dueno@a.cl", "Propietario", owner=True)
+        p = Item.objects.create(company=dueno.company, name_item="Camisa",
+                                category="Ropa", price=1000, stock=10)
+        services.actualizar_stock(dueno, p.pk, 7)          # venta de 3 a $1000
+        services.editar_producto(dueno, p, {"name_item": "Polera", "category": "Verano", "price": 2000})
+        self.client.force_login(dueno)
+        series = self.client.get(reverse("home")).context["reportes_data"]["series"]
+        self.assertEqual([s["categoria"] for s in series], ["Ropa"])
+        self.assertEqual(sum(series[0]["ingresos"]), 3000)
+
+    def test_evento_guarda_copia(self):
+        dueno = self.crear("dueno@a.cl", "Propietario", owner=True)
+        p = Item.objects.create(company=dueno.company, name_item="X", category="Ropa", price=500, stock=5)
+        services.actualizar_stock(dueno, p.pk, 2)
+        a = Audit.objects.get()
+        self.assertEqual((a.item_id, a.category, a.unit_price), (p.pk, "Ropa", 500))

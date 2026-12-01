@@ -45,6 +45,30 @@ def home(request):
 
     info_por_sku = {}
     info_por_nombre = {}
+    # Productos de nivel superior, incluidas las "carpetas" con subproductos:
+    # sus ventas anteriores a tener subproductos están auditadas por nombre.
+    for it in Item.objects.filter(company=empresa, parent__isnull=True):
+        clave = it.name_item.lower()
+        if clave not in info_por_nombre:
+            info_por_nombre[clave] = {
+                "precio": it.price or 0,
+                "categoria": (it.category or "Sin categoría").strip(),
+                "producto": it.name_item,
+                "titulo": it.name_item,
+            }
+
+    def buscar_meta(ev):
+        if ev.sku_involucrado:
+            return info_por_sku.get(ev.sku_involucrado)
+        nombre = ev.nombre_busqueda.lower()
+        if nombre in info_por_nombre:
+            return info_por_nombre[nombre]
+        if ev.titulo_involucrado.endswith("..."):  # etiqueta truncada por _etiqueta()
+            candidatos = [v for k, v in info_por_nombre.items() if k.startswith(nombre)]
+            if len(candidatos) == 1:
+                return candidatos[0]
+        return None
+
     for it in items_vendibles:
         cat = (it.category or (it.parent.category if it.parent else None) or "Sin categoría").strip()
         titulo_visible = (it.detail or it.name_item) if it.parent_id else it.name_item
@@ -100,9 +124,14 @@ def home(request):
         nombre_base = ev.nombre_busqueda
         clave_item = sku or nombre_base.lower()
 
-        meta = info_por_sku.get(sku) if sku else info_por_nombre.get(nombre_base.lower())
-        precio = meta["precio"] if meta else 0
-        categoria = meta["categoria"] if meta else "Sin categoría"
+        meta = buscar_meta(ev)
+        precio = ev.unit_price if ev.unit_price is not None else (meta["precio"] if meta else 0)
+        if ev.category:
+            categoria = ev.category.strip()
+        elif ev.item_id:
+            categoria = "Sin categoría"
+        else:
+            categoria = meta["categoria"] if meta else "Sin categoría"
         nombre_prod = meta["producto"] if meta else ev.titulo_involucrado
 
         unidades_cat_mes[categoria][clave] += cant
