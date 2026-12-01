@@ -111,7 +111,9 @@ def producto_detalle(request, pk):
 def producto_nuevo(request):
     form = ProductoCrearForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        services.crear_producto(request.user, form.cleaned_data)
+        item = services.crear_producto(request.user, form.cleaned_data)
+        if item.is_group:
+            return _ok(request, "Grupo creado. Agrega su primer subproducto.", ver=item.pk)
         return _ok(request, "Producto agregado.")
     return render(request, FRAG + "crear.html", {"form": form})
 
@@ -155,8 +157,12 @@ def eliminar_producto(request, pk):
 @requiere_permiso("crud_item")
 def subproducto_nuevo(request, pk):
     empresa = request.user.company
-    # parent__isnull=True: no existen subproductos de subproductos
     padre = get_object_or_404(Item, pk=pk, company=empresa, parent__isnull=True)
+
+    confirmado = request.GET.get("confirmado") == "1" or request.POST.get("confirmado") == "1"
+    if not padre.is_group and not confirmado:
+        return render(request, FRAG + "subproducto_confirmar.html", {"padre": padre})
+
     accion = request.POST.get("accion") if request.method == "POST" else None
     paso, form1, form2 = 1, SkuForm(empresa), None
 
@@ -180,7 +186,7 @@ def subproducto_nuevo(request, pk):
                 return _ok(request, "Subproducto creado.", ver=padre.pk)
 
     return render(request, FRAG + "subproducto.html",
-                  {"padre": padre, "paso": paso, "form1": form1, "form2": form2})
+                  {"padre": padre, "paso": paso, "form1": form1, "form2": form2, "confirmado": confirmado})
 
 
 @requiere_permiso("update_stock")

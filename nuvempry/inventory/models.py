@@ -19,6 +19,7 @@ class Item(models.Model):
     detail = models.CharField(max_length=255, null=True, blank=True)
     code_sku = models.CharField(max_length=255, null=True, blank=True)
     price = models.PositiveIntegerField(null=True, blank=True)  # pesos chilenos, entero
+    is_group = models.BooleanField(default=False)
 
     class Meta:
         db_table = "item"

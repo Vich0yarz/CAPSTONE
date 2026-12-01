@@ -58,7 +58,20 @@
       .catch(function () { delete form.dataset.enviando; mostrarError("No se pudo conectar con el servidor."); });
   }
 
+  document.addEventListener("change", function (e) {
+    if (e.target.name !== "es_grupo") return;
+    var caja = e.target.form.querySelector("[data-campo-stock]");
+    if (caja) caja.classList.toggle("d-none", e.target.checked);
+  });
+
   document.addEventListener("submit", function (e) {
+    var conf = e.target.closest("form[data-confirmar-grupo]");
+    if (conf) {
+      e.preventDefault();
+      cargar(conf.action + "?confirmado=1");
+      return;
+    }
+
     var form = e.target.closest("form[data-modal-form]");
     if (!form) return;
     e.preventDefault();

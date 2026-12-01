@@ -10,7 +10,17 @@
   <div class="modal-body">
     {% for e in form.non_field_errors %}<div class="alert alert-danger py-2">{{ e }}</div>{% endfor %}
     {% include "accounts/_campo.html" with campo=form.name_item %}
-    {% include "accounts/_campo.html" with campo=form.stock %}
+    <div class="form-check form-switch mb-2">
+      {{ form.es_grupo }}
+      <label class="form-check-label fw-semibold" for="{{ form.es_grupo.id_for_label }}">{{ form.es_grupo.label }}</label>
+    </div>
+    <div class="nv-info mt-0 mb-3 small">
+      <svg class="ico flex-shrink-0"><use href="#i-package"/></svg>
+      <span>Para cuando un producto tiene múltiples tallas, colores y llevar conteos separados de cada tipo.</span>
+    </div>
+    <div data-campo-stock {% if form.es_grupo.value %}class="d-none"{% endif %}>
+      {% include "accounts/_campo.html" with campo=form.stock %}
+    </div>
     {% include "accounts/_campo.html" with campo=form.category %}
     {% include "accounts/_campo.html" with campo=form.detail %}
     {% include "accounts/_campo.html" with campo=form.price %}

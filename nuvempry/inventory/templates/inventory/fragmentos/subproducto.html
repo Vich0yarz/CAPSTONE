@@ -9,6 +9,7 @@
 {% if paso == 1 %}
 <form method="post" action="{% url 'subproducto_nuevo' padre.pk %}" data-modal-form>
   {% csrf_token %}
+  {% if confirmado %}<input type="hidden" name="confirmado" value="1">{% endif %}
   <div class="modal-body">
     <p class="fw-semibold">Paso 1 de 2 · Código SKU del subproducto</p>
     {% include "accounts/_campo.html" with campo=form1.code_sku %}
@@ -33,6 +34,7 @@
 <form method="post" action="{% url 'subproducto_nuevo' padre.pk %}" data-modal-form>
   {% csrf_token %}
   <input type="hidden" name="accion" value="crear">
+  {% if confirmado %}<input type="hidden" name="confirmado" value="1">{% endif %}
   {{ form2.code_sku.as_hidden }}
   <div class="modal-body">
     <p class="fw-semibold">Paso 2 de 2 · Datos del subproducto</p>
@@ -49,7 +51,7 @@
     {% include "inventory/_subir_fotos.html" %}
   </div>
   <div class="modal-footer border-0">
-    <button type="button" class="btn btn-outline-secondary" data-modal-url="{% url 'subproducto_nuevo' padre.pk %}">Cambiar SKU</button>
+    <button type="button" class="btn btn-outline-secondary" data-modal-url="{% url 'subproducto_nuevo' padre.pk %}{% if confirmado %}?confirmado=1{% endif %}">Cambiar SKU</button>
     <button type="submit" class="btn btn-nv">Crear subproducto</button>
   </div>
 </form>

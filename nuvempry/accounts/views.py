@@ -39,7 +39,7 @@ def home(request):
     items_vendibles = list(
         Item.objects.filter(company=empresa)
         .select_related("parent")
-        .filter(Q(parent__isnull=False) | Q(subproducts__isnull=True))
+        .filter(Q(subproducts__isnull=True, is_group=False) | Q(subproducts__isnull=True))
         .distinct()
     )
 

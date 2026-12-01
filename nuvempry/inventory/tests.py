@@ -27,9 +27,12 @@ class InventarioBase(Base):
         )
 
     def sub(self, padre, sku="CAM-0001", stock=3, **extra):
+        if not padre.is_group:  # igual que services.crear_subproducto
+            padre.is_group = True
+            padre.save(update_fields=["is_group"])
         return Item.objects.create(
             company=padre.company, parent=padre, name_item=padre.name_item,
-            category=padre.category, price=padre.price, stock=stock, code_sku=sku, **extra
+            category=padre.category, price=padre.price, stock=stock, code_sku=sku, 
         )
 
 
@@ -245,11 +248,11 @@ class SubproductoTests(InventarioBase):
     def test_flujo_en_dos_pasos(self):
         padre = self.producto("Camisa", price=1000, category="Ropa")
         url = reverse("subproducto_nuevo", args=[padre.pk])
-        r = self.client.post(url, {"accion": "continuar", "code_sku": "cam-0001"})
+        r = self.client.post(url, {"accion": "continuar", "code_sku": "cam-0001", "confirmado": "1"})
         self.assertEqual(r.context["paso"], 2)
         self.assertContains(r, "CAM-0001")  # normalizado a mayúsculas
         r = self.client.post(url, {"accion": "crear", "code_sku": "CAM-0001",
-                                   "stock": 3, "detail": "Talla M"})
+                                   "stock": 3, "detail": "Talla M", "confirmado": "1"})
         self.assertEqual(r.json(), {"ok": True, "ver": padre.pk})
         s = Item.objects.get(code_sku="CAM-0001")
         self.assertEqual((s.parent, s.name_item, s.category, s.price, s.stock, s.detail),
@@ -261,7 +264,8 @@ class SubproductoTests(InventarioBase):
 
     def test_generar_sku(self):
         padre = self.producto("Camisa")
-        r = self.client.post(reverse("subproducto_nuevo", args=[padre.pk]), {"accion": "generar"})
+        r = self.client.post(reverse("subproducto_nuevo", args=[padre.pk]),
+                             {"accion": "generar", "confirmado": "1"})
         self.assertRegex(r.context["form1"].initial["code_sku"], r"^CAM-[A-Z0-9]{4}$")
 
     def test_sku_duplicado_en_la_empresa_se_rechaza(self):
@@ -280,7 +284,7 @@ class SubproductoTests(InventarioBase):
         self.sub(self.producto("Camisa", empresa=ajeno.company))
         padre = self.producto("Camisa")
         r = self.client.post(reverse("subproducto_nuevo", args=[padre.pk]),
-                             {"accion": "crear", "code_sku": "CAM-0001", "stock": 1})
+                             {"accion": "crear", "code_sku": "CAM-0001", "stock": 1, "confirmado": "1"})
         self.assertTrue(r.json()["ok"])
 
     def test_no_existen_subproductos_de_subproductos(self):

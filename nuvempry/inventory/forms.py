@@ -34,11 +34,24 @@ class ProductoEditarForm(EstiloMixin, forms.Form):
 
 
 class ProductoCrearForm(ProductoEditarForm):
-    field_order = ["name_item", "stock", "category", "detail", "price"]
+    field_order = ["name_item", "es_grupo", "stock", "category", "detail", "price"]
+    es_grupo = forms.BooleanField(
+        label="Empieza como grupo de subproductos", required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input", "role": "switch"}),
+    )
     stock = forms.IntegerField(
-        label="Stock inicial", min_value=0, max_value=9999,
+        label="Stock inicial", min_value=0, max_value=9999, required=False,
         widget=forms.NumberInput(attrs={"placeholder": "Ej: 15", "max": 9999}),
     )
+
+    def clean(self):
+        d = super().clean()
+        if d.get("es_grupo"):
+            self._errors.pop("stock", None)  # el campo está oculto: ignorar lo que haya escrito
+            d["stock"] = 0                   # el stock de un grupo es la suma de sus subproductos
+        elif d.get("stock") is None and "stock" not in self._errors:
+            self.add_error("stock", "Este campo es obligatorio.")
+        return d
 
 
 class SubproductoEditarForm(EstiloMixin, forms.Form):

@@ -1,0 +1,25 @@
+<div class="modal-header border-0 pb-0">
+  <h2 class="modal-title fw-bold h4">¿Convertir «{{ padre.name_item }}» en grupo?</h2>
+  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+</div>
+<form method="get" action="{% url 'subproducto_nuevo' padre.pk %}" data-confirmar-grupo>
+  <input type="hidden" name="confirmado" value="1">
+  <div class="modal-body">
+    <div class="alert alert-warning d-flex gap-2">
+      <svg class="ico flex-shrink-0"><use href="#i-alert-circle"/></svg>
+      <div>
+        Su stock actual (<strong>{{ padre.stock }} {{ padre.stock|pluralize:"unidad,unidades" }}</strong>) se perderá.
+        Desde ahora su stock será la <strong>suma de sus subproductos</strong> y ya no podrás editarlo directamente.
+      </div>
+    </div>
+    <p class="text-secondary">Los subproductos sirven para variantes como tallas o colores, con un conteo de stock separado para cada una.</p>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="chk-grupo" required>
+      <label class="form-check-label" for="chk-grupo">Entiendo y quiero convertirlo en grupo de subproductos.</label>
+    </div>
+  </div>
+  <div class="modal-footer border-0">
+    <button type="button" class="btn btn-outline-secondary" data-modal-url="{% url 'producto_detalle' padre.pk %}">Cancelar</button>
+    <button type="submit" class="btn btn-warning">Sí, crear subproducto</button>
+  </div>
+</form>

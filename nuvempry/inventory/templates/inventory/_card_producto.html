@@ -36,7 +36,7 @@
   </div>
 
   <!-- Controles de stock -->
-  {% if not es_sub and p.subproducts.all %}
+  {% if not es_sub and p.is_group %}
   <div class="pt-1 pb-3 px-3 d-flex flex-column justify-content-end nv-card-stock">
     <div class="d-flex flex-column justify-content-center align-items-start py-2 px-3 rounded-2 bg-light border border-light-subtle" style="height: 136px;">
       <span class="fs-4 fw-bold text-dark lh-1 mb-1 nv-unidades-padre">

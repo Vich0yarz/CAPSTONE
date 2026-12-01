@@ -69,6 +69,7 @@ def crear_producto(usuario, datos):
         category=_normalizar("category", datos.get("category")),
         detail=_normalizar("detail", datos.get("detail")),
         price=datos.get("price"),
+        is_group=bool(datos.get("es_grupo")),
     )
     _registrar(
         usuario,
@@ -95,6 +96,19 @@ def crear_subproducto(usuario, padre, sku, stock, detalle):
         detail=_normalizar("detail", detalle),
         code_sku=sku,
     )
+    if not padre.is_group:
+        if padre.stock > 0:
+            _registrar(
+                usuario,
+                padre.company,
+                Audit.STOCK_ADJUSTED,
+                f"{_etiqueta(padre)}\nConvertido en grupo de subproductos",
+                cantidad=-padre.stock,
+                stock_previo=padre.stock,
+                item=padre,
+            )
+        padre.is_group = True
+        padre.save(update_fields=["is_group"])
     _recalcular_stock_padre(padre)
     _registrar(
         usuario,
@@ -199,8 +213,7 @@ def actualizar_stock(usuario, pk, nuevo_stock, es_ajuste=False):
         pk=pk, company=usuario.company
     )
 
-    # Si es un producto padre que tiene subproductos, su stock no se edita directamente
-    if item.parent_id is None and item.subproducts.exists():
+    if item.is_group:
         raise ValueError("El stock de este producto se calcula automáticamente desde sus subproductos.")
 
     stock_previo = item.stock
