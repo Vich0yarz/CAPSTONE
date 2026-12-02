@@ -232,7 +232,6 @@ def actualizar_stock(usuario, pk, nuevo_stock, es_ajuste=False):
     item.stock = nuevo_stock
     item.save(update_fields=["stock"])
 
-    evento = Audit.SUBPRODUCT_STOCK_UPDATED if item.parent_id else Audit.STOCK_UPDATED
     involucrado = _etiqueta(item)
     stock_padre = None
 
