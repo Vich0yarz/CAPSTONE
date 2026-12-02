@@ -29,7 +29,7 @@ PASOS_TOUR_INICIAL = [
     {
         "url_name": "inventario",
         "selector": ".nv-card",
-        "avanzar_al_click_selector": ".nv-check",
+        "avanzar_al_click_selector": ".nv-check, .nv-ajuste",
         "titulo": "Controla entradas y salidas de stock",
         "texto": "En la tarjeta del producto, usa los botones morados para sumar o descontar unidades y confirma con el botón ✓.",
         "avanzar_al_click": False,

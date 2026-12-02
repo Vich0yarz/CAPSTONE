@@ -23,7 +23,7 @@ TIPOS_EVENTO = [
     ("SUBPRODUCT_UPDATED", "Subproducto editado"),
     ("SUBPRODUCT_DELETED", "Subproducto eliminado"),
     ("STOCK_UPDATED", "Stock actualizado"),
-    ("STOCK_ADJUSTED", "Stock ajustado"),
+    ("STOCK_ADJUSTED", "Baja de stock"),
 ]
 
 

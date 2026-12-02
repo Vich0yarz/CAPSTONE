@@ -39,7 +39,7 @@ def home(request):
     items_vendibles = list(
         Item.objects.filter(company=empresa)
         .select_related("parent")
-        .filter(Q(subproducts__isnull=True, is_group=False) | Q(subproducts__isnull=True))
+        .filter(is_group=False, subproducts__isnull=True)
         .distinct()
     )
 
@@ -69,6 +69,7 @@ def home(request):
                 return candidatos[0]
         return None
 
+    info_por_id = {}
     for it in items_vendibles:
         cat = (it.category or (it.parent.category if it.parent else None) or "Sin categoría").strip()
         titulo_visible = (it.detail or it.name_item) if it.parent_id else it.name_item
@@ -83,6 +84,7 @@ def home(request):
             info_por_sku[it.code_sku] = datos_item
         if not it.parent_id:
             info_por_nombre[it.name_item.lower()] = datos_item
+        info_por_id[it.pk] = datos_item
 
     # 2. Bajadas de stock en los últimos 12 meses
     y_inicio = ahora.year - 1 if ahora.month < 12 else ahora.year
@@ -122,9 +124,9 @@ def home(request):
         clave = (ev.date_time.year, ev.date_time.month)
         sku = ev.sku_involucrado
         nombre_base = ev.nombre_busqueda
-        clave_item = sku or nombre_base.lower()
+        clave_item = ev.item_id or sku or nombre_base.lower()
 
-        meta = buscar_meta(ev)
+        meta = info_por_id.get(ev.item_id) or buscar_meta(ev)
         precio = ev.unit_price if ev.unit_price is not None else (meta["precio"] if meta else 0)
         if ev.category:
             categoria = ev.category.strip()
@@ -175,8 +177,8 @@ def home(request):
     # 3. Atención de reposición inteligente (incluye campos para el modal resumen)
     por_reponer = []
     for it in items_vendibles:
-        clave_item = it.code_sku or it.name_item.lower()
-        vendidos_30d = salidas_30d_por_item[clave_item]
+        claves = (it.pk, it.code_sku or it.name_item.lower())
+        vendidos_30d = sum(salidas_30d_por_item[c] for c in claves)
         titulo_visible = (it.detail or it.name_item) if it.parent_id else it.name_item
 
         base_modal = {
@@ -230,8 +232,9 @@ def home(request):
     for it in items_vendibles:
         if it.stock <= 0:
             continue
-        clave_item = it.code_sku or it.name_item.lower()
-        fecha_ref = ultima_salida.get(clave_item)
+        claves = (it.pk, it.code_sku or it.name_item.lower())
+        fechas = [ultima_salida[c] for c in claves if c in ultima_salida]
+        fecha_ref = max(fechas) if fechas else None
         if fecha_ref is None or fecha_ref < hace_30_dias:
             dias = (ahora - fecha_ref).days if fecha_ref else None
             titulo_visible = (it.detail or it.name_item) if it.parent_id else it.name_item

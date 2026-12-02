@@ -11,8 +11,8 @@ class Audit(models.Model):
     SUBPRODUCT_DELETED = "SUBPRODUCT_DELETED"
     STOCK_UPDATED = "STOCK_UPDATED"
     SUBPRODUCT_STOCK_UPDATED = "SUBPRODUCT_STOCK_UPDATED"
-    STOCK_ADJUSTED = "STOCK_ADJUSTED",
-    SUBPRODUCT_STOCK_ADJUSTED = "SUBPRODUCT_STOCK_ADJUSTED",
+    STOCK_ADJUSTED = "STOCK_ADJUSTED"
+    SUBPRODUCT_STOCK_ADJUSTED = "SUBPRODUCT_STOCK_ADJUSTED"
 
     EVENTOS = {
         PRODUCT_CREATED: "Producto creado",
@@ -23,8 +23,8 @@ class Audit(models.Model):
         SUBPRODUCT_DELETED: "Subproducto eliminado",
         STOCK_UPDATED: "Stock actualizado",
         SUBPRODUCT_STOCK_UPDATED: "Stock actualizado",
-        STOCK_ADJUSTED: "Ajuste stock sin ventas",
-        SUBPRODUCT_STOCK_ADJUSTED: "Ajuste stock sin ventas",
+        STOCK_ADJUSTED: "Baja de stock",
+        SUBPRODUCT_STOCK_ADJUSTED: "Baja de stock",
     }
 
     id_audit = models.AutoField(primary_key=True)
@@ -69,7 +69,7 @@ class Audit(models.Model):
         if len(lineas) > 1:
             campos = re.findall(r"(Nombre|Categoría|Detalle|Precio|Código SKU):", lineas[1], flags=re.IGNORECASE)
             if campos:
-                return ", ".join(c.capitalize() for c in campos)
+                return ", ".join(c[0].upper() + c[1:] for c in campos)
         return None
 
     @property

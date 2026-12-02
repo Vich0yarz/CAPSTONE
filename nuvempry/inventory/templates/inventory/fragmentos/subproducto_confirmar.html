@@ -8,7 +8,7 @@
     <div class="alert alert-warning d-flex gap-2">
       <svg class="ico flex-shrink-0"><use href="#i-alert-circle"/></svg>
       <div>
-        Su stock actual (<strong>{{ padre.stock }} {{ padre.stock|pluralize:"unidad,unidades" }}</strong>) se perderá.
+        {% if padre.stock %}Su stock actual (<strong>{{ padre.stock }} {{ padre.stock|pluralize:"unidad,unidades" }}</strong>) se perderá.{% endif %}
         Desde ahora su stock será la <strong>suma de sus subproductos</strong> y ya no podrás editarlo directamente.
       </div>
     </div>

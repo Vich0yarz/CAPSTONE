@@ -24,6 +24,14 @@
     return respuesta.text().then(function (t) { return { html: t }; });
   }
 
+  function cerrarTooltips() {
+    contenido.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+      var t = bootstrap.Tooltip.getInstance(el);
+      if (t) t.dispose();
+    });
+  }
+
+
   function procesar(res) {
     if (!res) return;
     if (res.json) {
@@ -35,6 +43,7 @@
       }
       return;
     }
+    cerrarTooltips();
     contenido.innerHTML = res.html;
     contenido.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
       bootstrap.Tooltip.getOrCreateInstance(el);
@@ -79,6 +88,7 @@
   });
 
   modalEl.addEventListener("hidden.bs.modal", function () {
+    cerrarTooltips();
     contenido.innerHTML = "";
     var params = new URLSearchParams(window.location.search);
     if (params.has("ver")) {
