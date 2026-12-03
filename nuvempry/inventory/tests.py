@@ -535,3 +535,154 @@ class ConcurrenciaTests(TransactionTestCase):
         self.assertEqual(a1.past_count, 10)
         self.assertEqual(a2.past_count, a1.past_count + a1.move_quantity)
         self.assertGreaterEqual(p.stock, 0)
+
+
+class AjusteStockTests(InventarioBase):  # Función 4
+    def post(self, item, stock, ajuste=True):
+        datos = {"stock": stock}
+        if ajuste:
+            datos["tipo"] = "ajuste"
+        return self.client.post(reverse("actualizar_stock", args=[item.pk]), datos)
+
+    def test_ajuste_baja_y_registra_baja_de_stock(self):
+        p = self.producto(stock=10)
+        self.assertEqual(self.post(p, 7).status_code, 200)
+        p.refresh_from_db()
+        self.assertEqual(p.stock, 7)
+        a = Audit.objects.get()
+        self.assertEqual((a.event_type, a.move_quantity, a.past_count), (Audit.STOCK_ADJUSTED, -3, 10))
+        self.assertEqual((a.evento_legible, a.stock_legible), ("Baja de stock", "10 → 7"))
+
+    def test_ajuste_no_puede_subir(self):
+        p = self.producto(stock=10)
+        self.assertEqual(self.post(p, 12).status_code, 400)
+        p.refresh_from_db()
+        self.assertEqual(p.stock, 10)
+        self.assertFalse(Audit.objects.exists())
+
+    def test_ajuste_de_subproducto_recalcula_padre(self):
+        padre = self.producto(stock=5)
+        s = self.sub(padre, stock=5)
+        r = self.post(s, 2)
+        self.assertEqual(r.json()["parent_stock"], 2)
+        self.assertEqual(Audit.objects.get().event_type, Audit.SUBPRODUCT_STOCK_ADJUSTED)
+
+    def test_ajuste_no_cuenta_como_venta_en_dashboard(self):
+        p = self.producto(category="Ropa", price=1000, stock=10)
+        self.post(p, 7)                  # baja sin venta: -3
+        self.post(p, 5, ajuste=False)    # venta: -2
+        series = self.client.get(reverse("home")).context["reportes_data"]["series"]
+        self.assertEqual(sum(series[0]["unidades"]), 2)
+        self.assertEqual(sum(series[0]["ingresos"]), 2000)
+
+
+class GrupoTests(InventarioBase):  # Funciones 2 y 3
+    def test_crear_como_grupo_ignora_stock(self):
+        r = self.client.post(reverse("producto_nuevo"),
+                             {"name_item": "Polera", "es_grupo": "on", "stock": "abc"})
+        p = Item.objects.get()
+        self.assertEqual(r.json(), {"ok": True, "ver": p.pk})
+        self.assertEqual((p.is_group, p.stock), (True, 0))
+
+    def test_grupo_vacio_sin_controles_de_stock_ni_reposicion(self):
+        p = self.producto("Polera", stock=0, is_group=True)
+        self.assertEqual(self.client.post(reverse("actualizar_stock", args=[p.pk]), {"stock": 5}).status_code, 400)
+        r = self.client.get(reverse("inventario"))
+        self.assertContains(r, "Suma de")
+        self.assertNotContains(r, reverse("actualizar_stock", args=[p.pk]))
+        self.assertContains(self.client.get(reverse("producto_detalle", args=[p.pk])), "Grupo vacío")
+        nombres = [x["nombre"] for x in self.client.get(reverse("home")).context["por_reponer"]]
+        self.assertNotIn("Polera", nombres)
+
+    def test_convertir_exige_confirmacion(self):
+        p = self.producto(stock=8)
+        url = reverse("subproducto_nuevo", args=[p.pk])
+        self.assertTemplateUsed(self.client.get(url), "inventory/fragmentos/subproducto_confirmar.html")
+        r = self.client.post(url, {"accion": "crear", "code_sku": "CAM-0001", "stock": 2})  # POST directo
+        self.assertFalse(es_json(r))
+        p.refresh_from_db()
+        self.assertEqual((p.is_group, p.stock), (False, 8))
+        self.assertFalse(Item.objects.filter(code_sku="CAM-0001").exists())
+
+    def test_convertir_confirmado_registra_stock_perdido(self):
+        p = self.producto(stock=8)
+        r = self.client.post(reverse("subproducto_nuevo", args=[p.pk]),
+                             {"accion": "crear", "code_sku": "CAM-0001", "stock": 2, "confirmado": "1"})
+        self.assertTrue(r.json()["ok"])
+        p.refresh_from_db()
+        self.assertEqual((p.is_group, p.stock), (True, 2))
+        baja = Audit.objects.get(event_type=Audit.STOCK_ADJUSTED)
+        self.assertEqual((baja.move_quantity, baja.past_count, baja.item_id), (-8, 8, p.pk))
+        self.assertIn("Convertido en grupo", baja.involved)
+
+    def test_convertir_sin_stock_no_registra_baja(self):
+        p = self.producto(stock=0)
+        self.client.post(reverse("subproducto_nuevo", args=[p.pk]),
+                         {"accion": "crear", "code_sku": "CAM-0001", "stock": 1, "confirmado": "1"})
+        self.assertFalse(Audit.objects.filter(event_type=Audit.STOCK_ADJUSTED).exists())
+
+    def test_grupo_existente_va_directo_al_paso_1(self):
+        p = self.producto(stock=0, is_group=True)
+        r = self.client.get(reverse("subproducto_nuevo", args=[p.pk]))
+        self.assertTemplateUsed(r, "inventory/fragmentos/subproducto.html")
+        self.assertEqual(r.context["paso"], 1)
+
+
+class EditarSkuTests(InventarioBase):  # Función 5
+    def editar(self, s, sku, detail=""):
+        return self.client.post(reverse("editar_producto", args=[s.pk]), {"code_sku": sku, "detail": detail})
+
+    def test_cambia_sku_en_mayusculas_y_audita(self):
+        s = self.sub(self.producto("Camisa"), sku="CAM-0001")
+        self.assertTrue(self.editar(s, "cam-9999").json()["ok"])
+        s.refresh_from_db()
+        self.assertEqual(s.code_sku, "CAM-9999")
+        a = Audit.objects.get()
+        self.assertIn("Código SKU: CAM-0001 → CAM-9999", a.involved)
+        self.assertEqual(a.detalle_evento, "Código SKU")
+
+    def test_sku_de_otro_item_rechazado_y_propio_permitido(self):
+        padre = self.producto("Camisa")
+        s1 = self.sub(padre, sku="CAM-0001")
+        self.sub(padre, sku="CAM-0002")
+        self.assertFalse(es_json(self.editar(s1, "CAM-0002")))        # duplicado
+        self.assertFalse(es_json(self.editar(s1, "CAM 01")))          # formato inválido
+        self.assertTrue(self.editar(s1, "CAM-0001", "Talla L").json()["ok"])  # su propio SKU
+        s1.refresh_from_db()
+        self.assertEqual((s1.code_sku, s1.detail), ("CAM-0001", "Talla L"))
+
+    def test_mismo_sku_que_otra_empresa_permitido(self):
+        ajeno = self.crear("otro@b.cl", "Propietario", rut=22222222, dv="2", owner=True)
+        self.sub(self.producto("X", empresa=ajeno.company), sku="CAM-9999")
+        s = self.sub(self.producto("Camisa"), sku="CAM-0001")
+        self.assertTrue(self.editar(s, "CAM-9999").json()["ok"])
+
+    def test_dashboard_conserva_ventas_tras_cambiar_sku(self):
+        padre = self.producto("Camisa", category="Ropa", price=1000, stock=0)
+        s = self.sub(padre, sku="CAM-0001", stock=10)
+        self.client.post(reverse("actualizar_stock", args=[s.pk]), {"stock": 7})  # venta de 3
+        self.editar(s, "CAM-9999")
+        series = self.client.get(reverse("home")).context["reportes_data"]["series"]
+        self.assertEqual([x["categoria"] for x in series], ["Ropa"])
+        self.assertEqual(sum(series[0]["ingresos"]), 3000)
+
+
+class CopiaAuditoriaTests(InventarioBase):  # arreglo de fondo
+    def test_producto_eliminado_conserva_categoria_e_ingresos(self):
+        p = self.producto("Camisa", category="Ropa", price=1000, stock=10)
+        self.client.post(reverse("actualizar_stock", args=[p.pk]), {"stock": 7})
+        self.client.post(reverse("eliminar_producto", args=[p.pk]))
+        self.assertTrue(Audit.objects.filter(item__isnull=True, category="Ropa").exists())  # SET_NULL
+        series = self.client.get(reverse("home")).context["reportes_data"]["series"]
+        self.assertEqual([x["categoria"] for x in series], ["Ropa"])
+        self.assertEqual(sum(series[0]["ingresos"]), 3000)
+
+
+class SubirFotoTests(InventarioBase):  # Función 1
+    def test_boton_bloqueado_en_crear_y_subproducto(self):
+        self.assertContains(self.client.get(reverse("producto_nuevo")), "Próximamente...")
+        p = self.producto("Camisa", stock=0, is_group=True)
+        r = self.client.post(reverse("subproducto_nuevo", args=[p.pk]),
+                             {"accion": "continuar", "code_sku": "CAM-0001"})
+        self.assertEqual(r.context["paso"], 2)
+        self.assertContains(r, "Próximamente...")

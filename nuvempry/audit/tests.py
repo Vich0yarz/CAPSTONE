@@ -156,6 +156,15 @@ class AuditoriaVistaTests(AuditBase):
         self.assertEqual(reg.involved, "Camisa")
         self.assertEqual(Audit.objects.count(), 1)
 
+    def test_filtro_baja_de_stock_separado_de_ventas(self):
+        self.registrar(evento=Audit.STOCK_ADJUSTED, cantidad=-2, previo=5)
+        self.registrar(evento=Audit.SUBPRODUCT_STOCK_ADJUSTED, involved="X [X-1]", cantidad=-1, previo=3)
+        self.registrar(evento=Audit.STOCK_UPDATED, cantidad=-1, previo=5)
+        r = self.client.get(reverse("auditoria"), {"evento": "STOCK_ADJUSTED"})
+        self.assertEqual(len(r.context["eventos"]), 2)
+        r = self.client.get(reverse("auditoria"), {"evento": "STOCK_UPDATED"})
+        self.assertEqual(len(r.context["eventos"]), 1)
+
 
 class DetalleItemAuditoriaTests(AuditBase):
     def test_encuentra_subproducto_por_sku(self):
@@ -206,3 +215,11 @@ class DetalleItemAuditoriaTests(AuditBase):
             self.client.get(reverse("auditoria_item_detalle", args=[reg.pk])).status_code,
             404,
         )
+
+    def test_usa_item_vinculado_aunque_se_haya_renombrado(self):
+        p = Item.objects.create(company=self.empresa, name_item="Polera nueva", stock=1)
+        reg = self.registrar(involved="Nombre viejo")
+        reg.item = p
+        reg.save(update_fields=["item"])
+        r = self.client.get(reverse("auditoria_item_detalle", args=[reg.pk]))
+        self.assertEqual(r.context["item"], p)

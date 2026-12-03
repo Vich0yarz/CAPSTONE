@@ -88,6 +88,9 @@ AUTHENTICATION_BACKENDS = [
     "django.contrib.auth.backends.ModelBackend",
 ]
 
+# Permite apagar el bloqueo por intentos fallidos solo en escaneos locales (OWASP ZAP).
+# Por defecto queda activo: producción y CI no definen esta variable.
+AXES_ENABLED = os.environ.get("AXES_ENABLED", "True") == "True"
 AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = 1
 AXES_RESET_ON_SUCCESS = True
